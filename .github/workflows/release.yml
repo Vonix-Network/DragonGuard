@@ -1,0 +1,60 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    name: release (forge-1.18.2)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      JAR_PATH: mc-1.18.2/forge/build/libs/dragonguard-forge-1.18.2-1.0.0.jar
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/build.gradle', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Set up Gradle 8.14
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Build
+        run: gradle :core:test :mc-1.18.2:forge:build --no-daemon --stacktrace
+
+      - name: Stage release assets
+        id: stage
+        run: |
+          mkdir -p release
+          cp "${JAR_PATH}" release/
+          cd release
+          sha256sum *.jar > SHA256SUMS
+          echo "asset_dir=$(pwd)" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/dragonguard-forge-1.18.2-1.0.0.jar
+            release/SHA256SUMS
+          generate_release_notes: true
+          fail_on_unmatched_files: true

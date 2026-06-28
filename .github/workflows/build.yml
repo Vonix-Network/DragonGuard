@@ -1,0 +1,70 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.cell }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cell: forge-1.18.2
+            gradle-task: ':core:test :mc-1.18.2:forge:build'
+            jar-path: mc-1.18.2/forge/build/libs/dragonguard-forge-1.18.2-1.0.0.jar
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Sanitize matrix cell name
+        id: names
+        run: |
+          # Replace ':' with '-' so artifact names stay valid.
+          SAFE_CELL="$(echo '${{ matrix.cell }}' | tr ':' '-')"
+          echo "safe_cell=${SAFE_CELL}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/build.gradle', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Set up Gradle 8.14
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Build
+        run: gradle ${{ matrix.gradle-task }} --no-daemon --stacktrace
+
+      - name: Stage artifact
+        run: |
+          mkdir -p staging
+          cp "${{ matrix.jar-path }}" \
+             "staging/dragonguard-${{ steps.names.outputs.safe_cell }}-${{ steps.names.outputs.short_sha }}.jar"
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: dragonguard-${{ steps.names.outputs.safe_cell }}-${{ steps.names.outputs.short_sha }}
+          path: staging/dragonguard-${{ steps.names.outputs.safe_cell }}-${{ steps.names.outputs.short_sha }}.jar
+          if-no-files-found: error
