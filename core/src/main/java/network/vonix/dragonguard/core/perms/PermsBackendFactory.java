@@ -2,7 +2,8 @@ package network.vonix.dragonguard.core.perms;
 
 import network.vonix.dragonguard.core.api.PermsBackend;
 
-import java.util.function.IntFunction;
+import java.util.function.Function;
+import java.util.UUID;
 
 /**
  * Selects a {@link PermsBackend} at runtime.
@@ -25,7 +26,7 @@ public final class PermsBackendFactory {
      * @param opLookup loader-supplied function int → op level (see {@link OpLevelPermsBackend})
      * @return the active backend; never {@code null}
      */
-    public static PermsBackend create(PermsConfig config, IntFunction<Integer> opLookup) {
+    public static PermsBackend create(PermsConfig config, Function<UUID,Integer> opLookup) {
         if (config == null) throw new IllegalArgumentException("config is null");
         if (opLookup == null) throw new IllegalArgumentException("opLookup is null");
 

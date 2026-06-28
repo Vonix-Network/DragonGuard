@@ -1,0 +1,109 @@
+plugins {
+    id 'java-library'
+    id 'eclipse'
+    id 'maven-publish'
+    alias libs.plugins.forge.gradle
+    alias libs.plugins.shadow
+}
+
+base.archivesName = "dragonguard-forge-1.18.2"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.minecraftforge.net/' }
+}
+
+minecraft {
+    mappings channel: 'official', version: '1.18.2'
+
+    runs {
+        server {
+            workingDirectory project.file('run-server')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                dragonguard {
+                    source sourceSets.main
+                }
+            }
+        }
+    }
+}
+
+configurations {
+    shaded
+    implementation.extendsFrom shaded
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:1.18.2-40.2.21"
+
+    shaded project(':core')
+    shaded libs.sqlite.jdbc
+    shaded libs.typesafe.config
+    shaded libs.jackson.databind
+    shaded libs.jackson.jsr310
+}
+
+shadowJar {
+    archiveClassifier = ''
+    configurations = [project.configurations.shaded]
+
+    // Relocate pure-Java libs to avoid clashes with the modpack's existing copies.
+    // org.sqlite is shaded-with-relocate here because Forge 1.18.2 is NOT JPMS-strict
+    // (Java 17 is opt-in JPMS); shaded JNI symbols are looked up via the
+    // relocated package, which works because we rebuild the META-INF/services
+    // file via mergeServiceFiles.
+    relocate 'com.typesafe.config',          'network.vonix.dragonguard.shadow.config'
+    relocate 'com.fasterxml.jackson',        'network.vonix.dragonguard.shadow.jackson'
+
+    // Do NOT relocate org.sqlite or org.slf4j:
+    //   org.slf4j  — loader provides
+    //   org.sqlite — JNI native symbols hardcoded against org.sqlite.core.NativeDB
+    //                (relocating breaks libsqlitejdbc.so symbol lookup → UnsatisfiedLinkError)
+
+    mergeServiceFiles()
+    minimize {
+        exclude(dependency('org.xerial:sqlite-jdbc:.*'))
+        exclude(dependency('com.typesafe:config:.*'))
+        exclude(dependency('com.fasterxml.jackson.*:.*:.*'))
+    }
+    exclude 'META-INF/maven/**'
+    exclude 'META-INF/*.SF'
+    exclude 'META-INF/*.DSA'
+    exclude 'META-INF/*.RSA'
+}
+
+reobf {
+    shadowJar {}
+}
+
+jar { enabled = false }
+afterEvaluate {
+    tasks.findByName('reobfJar')?.enabled = false
+}
+tasks.named('build').configure { dependsOn 'reobfShadowJar' }
+
+processResources {
+    inputs.property "mod_version", project.version
+    filesMatching("META-INF/mods.toml") {
+        expand(
+            mod_id:            'dragonguard',
+            mod_name:          'DragonGuard',
+            mod_version:       project.version,
+            mod_authors:       'Vonix Network',
+            mod_description:   'Admin + player dragon tracking, despawn prevention, and recovery for HTTYD-style modpacks.',
+            mod_license:       'MIT',
+            mod_issue_tracker: 'https://github.com/Vonix-Network/DragonGuard/issues',
+            mod_homepage:      'https://github.com/Vonix-Network/DragonGuard',
+            mc_version:        '1.18.2',
+            forge_version:     '40'
+        )
+    }
+}

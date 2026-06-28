@@ -6,7 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.IntFunction;
+import java.util.function.Function;
+import java.util.UUID;
 
 /**
  * Permission backend that resolves permissions purely from vanilla op level.
@@ -27,7 +28,7 @@ import java.util.function.IntFunction;
 public final class OpLevelPermsBackend implements PermsBackend {
 
     private final PermsConfig config;
-    private final IntFunction<Integer> opLookup;
+    private final Function<UUID,Integer> opLookup;
 
     /**
      * @param config   tier thresholds (see {@link PermsConfig})
@@ -35,7 +36,7 @@ public final class OpLevelPermsBackend implements PermsBackend {
      *                 The loader is responsible for mapping the {@code UUID} to a stable
      *                 int key (typically {@code uuid.hashCode()}).
      */
-    public OpLevelPermsBackend(PermsConfig config, IntFunction<Integer> opLookup) {
+    public OpLevelPermsBackend(PermsConfig config, Function<UUID,Integer> opLookup) {
         this.config = Objects.requireNonNull(config, "config");
         this.opLookup = Objects.requireNonNull(opLookup, "opLookup");
     }
@@ -53,7 +54,7 @@ public final class OpLevelPermsBackend implements PermsBackend {
     @Override
     public int opLevel(UUID playerUuid) {
         if (playerUuid == null) return 0;
-        Integer v = opLookup.apply(playerUuid.hashCode());
+        Integer v = opLookup.apply(playerUuid);
         return v == null ? 0 : v;
     }
 

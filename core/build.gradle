@@ -1,3 +1,7 @@
+// Pure-Java core. NO MC deps. Keep `implementation` not `api` for libs we
+// shade in the loader project; core consumers (the loader) declare them
+// explicitly in their own shaded configuration.
+
 plugins {
     id 'java-library'
 }
@@ -10,14 +14,17 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(17)
     }
+    withSourcesJar()
 }
 
 dependencies {
-    implementation libs.slf4j.api
-    implementation libs.sqlite.jdbc
-    implementation libs.typesafe.config
-    implementation libs.jackson.databind
-    implementation libs.jackson.jsr310
+    // Marked `api` here because the loader project consumes core via
+    // `shaded project(':core')` and needs these on its compile classpath.
+    api libs.slf4j.api
+    api libs.sqlite.jdbc
+    api libs.typesafe.config
+    api libs.jackson.databind
+    api libs.jackson.jsr310
 
     testImplementation libs.junit.jupiter
     testRuntimeOnly   libs.junit.launcher
@@ -26,4 +33,5 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    testLogging { events 'failed', 'skipped' }
 }

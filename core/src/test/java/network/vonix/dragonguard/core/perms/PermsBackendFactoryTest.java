@@ -46,10 +46,9 @@ class PermsBackendFactoryTest {
     @Test
     void backendFromFactoryWorksEndToEnd() {
         UUID admin = UUID.randomUUID();
-        int hash = admin.hashCode();
         PermsBackend backend = PermsBackendFactory.create(
                 PermsConfig.defaults(),
-                key -> key == hash ? 4 : 0);
+                key -> key.equals(admin) ? 4 : 0);
         // Explicit node honours wildcard hierarchy via OpLevel fallback.
         assertTrue(backend.hasPermission(admin, "dragonguard.admin.restore"));
     }

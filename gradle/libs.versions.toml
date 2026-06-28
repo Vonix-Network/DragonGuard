@@ -1,12 +1,14 @@
 [versions]
-java = "17"
-slf4j = "2.0.13"
-logback = "1.5.6"
-sqlite = "3.46.0.0"
+java        = "17"
+slf4j       = "2.0.13"
+logback     = "1.5.6"
+sqlite      = "3.46.0.0"
 typesafe-config = "1.4.3"
-jackson = "2.17.2"
-junit = "5.10.2"
-forge-1-18-2 = "1.18.2-40.2.21"
+jackson     = "2.17.2"
+junit       = "5.10.2"
+shadow      = "8.3.5"
+forge-gradle = "[6.0,6.2)"
+forge-1182  = "1.18.2-40.2.21"
 
 [libraries]
 slf4j-api          = { module = "org.slf4j:slf4j-api",                version.ref = "slf4j" }
@@ -17,3 +19,7 @@ jackson-databind   = { module = "com.fasterxml.jackson.core:jackson-databind",  
 jackson-jsr310     = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
 junit-jupiter      = { module = "org.junit.jupiter:junit-jupiter",    version.ref = "junit" }
 junit-launcher     = { module = "org.junit.platform:junit-platform-launcher" }
+
+[plugins]
+shadow       = { id = "com.gradleup.shadow", version.ref = "shadow" }
+forge-gradle = { id = "net.minecraftforge.gradle",       version.ref = "forge-gradle" }

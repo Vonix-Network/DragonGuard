@@ -5,7 +5,8 @@ import network.vonix.dragonguard.core.api.PermsBackend;
 import java.lang.reflect.Method;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.IntFunction;
+import java.util.function.Function;
+import java.util.UUID;
 
 /**
  * LuckPerms-backed permission resolver — <b>reflection only</b>.
@@ -35,7 +36,7 @@ public final class LuckPermsPermsBackend implements PermsBackend {
 
     private static final String LP_PROVIDER_CLASS = "net.luckperms.api.LuckPermsProvider";
 
-    private final IntFunction<Integer> opLookup;
+    private final Function<UUID,Integer> opLookup;
 
     // Cached reflective handles, resolved once in the constructor.
     private final Object luckPerms;                 // LuckPerms instance
@@ -52,7 +53,7 @@ public final class LuckPermsPermsBackend implements PermsBackend {
      * @throws LuckPermsUnavailableException if the LP API classes are missing or no
      *                                       provider is currently registered.
      */
-    public LuckPermsPermsBackend(IntFunction<Integer> opLookup) {
+    public LuckPermsPermsBackend(Function<UUID,Integer> opLookup) {
         this.opLookup = Objects.requireNonNull(opLookup, "opLookup");
         try {
             Class<?> providerClass = Class.forName(LP_PROVIDER_CLASS);
@@ -123,7 +124,7 @@ public final class LuckPermsPermsBackend implements PermsBackend {
     @Override
     public int opLevel(UUID playerUuid) {
         if (playerUuid == null) return 0;
-        Integer v = opLookup.apply(playerUuid.hashCode());
+        Integer v = opLookup.apply(playerUuid);
         return v == null ? 0 : v;
     }
 

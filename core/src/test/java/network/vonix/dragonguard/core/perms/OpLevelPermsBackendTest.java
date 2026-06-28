@@ -6,17 +6,16 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.IntFunction;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpLevelPermsBackendTest {
 
-    private static IntFunction<Integer> ops(Map<UUID, Integer> table) {
+    private static Function<UUID,Integer> ops(Map<UUID, Integer> table) {
         // Backend feeds us uuid.hashCode(); reverse-map via a precomputed hash table.
-        Map<Integer, Integer> byHash = new HashMap<>();
-        table.forEach((uuid, op) -> byHash.put(uuid.hashCode(), op));
-        return key -> byHash.getOrDefault(key, 0);
+        return uuid -> table.getOrDefault(uuid, 0);
+        
     }
 
     private static PermsConfig defaultCfg() {

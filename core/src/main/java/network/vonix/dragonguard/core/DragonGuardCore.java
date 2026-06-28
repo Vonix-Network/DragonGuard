@@ -29,7 +29,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.IntFunction;
+import java.util.function.Function;
 
 /**
  * Central facade for the DragonGuard core engine.
@@ -40,7 +40,7 @@ import java.util.function.IntFunction;
  *
  * <p>Lifecycle:
  * <ol>
- *   <li>{@link #boot(DragonAdapter, Path, IntFunction)} — call on
+ *   <li>{@link #boot(DragonAdapter, Path, Function)} — call on
  *       {@code ServerAboutToStartEvent}.
  *   <li>{@link #shutdown()} — call on {@code ServerStoppingEvent}.
  * </ol>
@@ -93,7 +93,7 @@ public final class DragonGuardCore implements AutoCloseable {
      */
     public static DragonGuardCore boot(DragonAdapter adapter,
                                        Path serverDir,
-                                       IntFunction<Integer> opLookup) throws IOException {
+                                       Function<UUID, Integer> opLookup) throws IOException {
         DragonGuardConfig cfg = ConfigLoader.load(serverDir);
 
         Path dbFile = adapter.worldDir().resolve(cfg.database().file());
