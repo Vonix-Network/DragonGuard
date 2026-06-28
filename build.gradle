@@ -1,0 +1,6 @@
+// Root build — settings only. Module builds in module/build.gradle.
+
+allprojects {
+    group = 'network.vonix.dragonguard'
+    version = '1.0.0'
+}
