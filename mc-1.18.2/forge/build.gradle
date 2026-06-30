@@ -48,7 +48,13 @@ dependencies {
         // Forge provides org.slf4j as a module — including it leaks JPMS package
         exclude group: 'org.slf4j'
     }
-    shaded libs.sqlite.jdbc
+    // sqlite-jdbc has JNI native code AND ships an `org.sqlite` JPMS module.
+    // Relocating breaks JNI symbol lookup; shading flat collides with other
+    // mods that also bundle sqlite-jdbc (notably VonixGuardian's JIJ'd copy).
+    // Use Forge's JarInJar so the loader dedups across mods by Maven coords.
+    jarJar(group: 'org.xerial', name: 'sqlite-jdbc', version: "[${libs.versions.sqlite.get()},)") {
+        jarJar.pin(it, libs.versions.sqlite.get())
+    }
     shaded libs.typesafe.config
     shaded libs.jackson.databind
     shaded libs.jackson.jsr310
@@ -58,22 +64,15 @@ shadowJar {
     archiveClassifier = ''
     configurations = [project.configurations.shaded]
 
-    // Relocate pure-Java libs to avoid clashes with the modpack's existing copies.
-    // org.sqlite is shaded-with-relocate here because Forge 1.18.2 is NOT JPMS-strict
-    // (Java 17 is opt-in JPMS); shaded JNI symbols are looked up via the
-    // relocated package, which works because we rebuild the META-INF/services
-    // file via mergeServiceFiles.
-    relocate 'com.typesafe.config',          'network.vonix.dragonguard.shadow.config'
-    relocate 'com.fasterxml.jackson',        'network.vonix.dragonguard.shadow.jackson'
-
-    // Do NOT relocate org.sqlite or org.slf4j:
-    //   org.slf4j  — loader provides
-    //   org.sqlite — JNI native symbols hardcoded against org.sqlite.core.NativeDB
-    //                (relocating breaks libsqlitejdbc.so symbol lookup → UnsatisfiedLinkError)
+    // Relocate pure-Java libs to avoid clashes with other mods.
+    // org.sqlite is NOT shaded here — it ships as a JarInJar nested jar (see
+    // dependencies block) so Forge's loader dedups it across mods by Maven
+    // coords.
+    relocate 'com.typesafe.config',   'network.vonix.dragonguard.shadow.config'
+    relocate 'com.fasterxml.jackson', 'network.vonix.dragonguard.shadow.jackson'
 
     mergeServiceFiles()
     minimize {
-        exclude(dependency('org.xerial:sqlite-jdbc:.*'))
         exclude(dependency('com.typesafe:config:.*'))
         exclude(dependency('com.fasterxml.jackson.*:.*:.*'))
     }
@@ -83,6 +82,62 @@ shadowJar {
     exclude 'META-INF/*.RSA'
     exclude 'org/slf4j/**'
     exclude 'META-INF/services/org.slf4j.*'
+    // sqlite-jdbc is JIJ'd, not shaded — keep any stray org.sqlite/* out of the
+    // outer jar to avoid duplicate-class warnings if shadowJar's transitive
+    // resolution surprises us.
+    exclude 'org/sqlite/**'
+    exclude 'META-INF/services/java.sql.Driver'
+    exclude 'META-INF/native-image/org.xerial/**'
+    exclude 'META-INF/versions/9/org/sqlite/**'
+}
+
+// Merge ForgeGradle's jarJar output (META-INF/jarjar/<artifact>.jar + metadata.json)
+// into the shadow jar AFTER shadowJar runs. This is the canonical pattern that
+// makes JIJ work alongside Shadow on Forge 1.18.x.
+//
+// We give jarJar a distinct classifier so its output never collides with the
+// shadow output even though both feed into `build/libs/`.
+tasks.named('jarJar').configure {
+    archiveClassifier = 'jarjar'
+}
+
+tasks.named('shadowJar').configure {
+    dependsOn 'jarJar', 'reobfJarJar'
+    doLast {
+        def jarjarTask = tasks.named('jarJar').get()
+        def jarjarSource = jarjarTask.archiveFile.get().asFile
+        if (!jarjarSource.exists()) {
+            logger.warn "jarJar source not found at ${jarjarSource}; skipping nest-merge"
+            return
+        }
+        // Append jarjar entries into shadow output.
+        def shadow = archiveFile.get().asFile
+        def tmp = new File(shadow.parentFile, shadow.name + '.merging')
+        new java.util.zip.ZipOutputStream(new FileOutputStream(tmp)).withCloseable { out ->
+            def seen = new HashSet<String>()
+            new java.util.zip.ZipFile(shadow).withCloseable { z ->
+                z.entries().each { e ->
+                    if (seen.add(e.name)) {
+                        out.putNextEntry(new java.util.zip.ZipEntry(e.name))
+                        z.getInputStream(e).transferTo(out)
+                        out.closeEntry()
+                    }
+                }
+            }
+            new java.util.zip.ZipFile(jarjarSource).withCloseable { z ->
+                z.entries().each { e ->
+                    if ((e.name.startsWith('META-INF/jarjar/')) && seen.add(e.name)) {
+                        out.putNextEntry(new java.util.zip.ZipEntry(e.name))
+                        z.getInputStream(e).transferTo(out)
+                        out.closeEntry()
+                    }
+                }
+            }
+        }
+        java.nio.file.Files.move(tmp.toPath(), shadow.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        logger.lifecycle "Embedded jarJar entries from ${jarjarSource.name} into ${shadow.name}"
+    }
 }
 
 reobf {

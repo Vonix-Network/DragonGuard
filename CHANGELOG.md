@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-06-30
+
+**Hotfix: sqlite-jdbc bundling — switch from shade-flat to JarInJar.**
+
+v1.0.0 shaded `sqlite-jdbc` flat into the jar root (185 `org/sqlite/*`
+classes). This collides with any other mod on the same server that
+*also* bundles sqlite-jdbc properly via Forge's JarInJar — notably
+**VonixGuardian v1.1.0+** which JIJs the same library. On Forge 1.18.2
+the modlauncher refuses to start when two modules export the same
+JPMS package (`org.sqlite`), so both mods would fail to boot.
+
+The build.gradle comment claimed `org.sqlite` was shaded-without-
+relocate because Java 17 is "not JPMS-strict". Empirically, the
+1.18.2 modlauncher DOES enforce package-uniqueness across mods.
+Shading flat is the wrong pattern; JIJ is the right one.
+
+### Fixed
+
+- **JIJ packaging for sqlite-jdbc.** Replaced
+  `shaded libs.sqlite.jdbc` with
+  `jarJar(group: 'org.xerial', name: 'sqlite-jdbc', version: "[3.46.0.0,)")`.
+  Forge's loader extracts it at runtime and dedups across all mods by
+  Maven coordinates. No JPMS conflict with VonixGuardian or any other
+  Vonix mod that JIJs the same library.
+- **shadowJar excludes for `org/sqlite/**` and
+  `META-INF/services/java.sql.Driver`** to prevent transitive
+  resolution from re-introducing stray sqlite classes into the outer
+  jar.
+- **Distinct classifier on `jarJar` task output** (`-jarjar.jar`) so
+  the ForgeGradle JIJ output never collides with the shadowJar
+  output even though they share `build/libs/`.
+- **doLast merge step on shadowJar** appends ForgeGradle's
+  `META-INF/jarjar/<artifact>.jar` + `metadata.json` into the shadow
+  output. This is the canonical pattern that lets JIJ work alongside
+  the Shadow plugin on Forge 1.18.x (mirrors VonixGuardian's setup).
+
+### Verified
+
+- Local boot test in `/root/staging/vg-smoketest/forge-1.18.2/` with
+  both `dragonguard-forge-1.18.2-1.0.1.jar` and
+  `vonixguardian-forge-1.18.2-1.1.2.jar` in `/mods`:
+  - `Done (12.349s)` ✓
+  - `DragonGuard initialised` + `DragonGuard core booted` ✓
+  - `VonixGuardian online` ✓
+  - Zero `ResolutionException`, zero `Module ... exports package
+    org.sqlite to ...` errors.
+- Jar inventory verified:
+  - `META-INF/jarjar/sqlite-jdbc-3.46.0.0.jar` present (nested)
+  - Zero flat `org/sqlite/*` classes in jar root (was 185 in v1.0.0)
+  - 1527 DragonGuard own classes preserved
+  - `metadata.json` lists `org.xerial:sqlite-jdbc` with version range
+    `[3.46.0.0,)`
+
+### No source-code changes
+
+This is a pure packaging fix. All mod behaviour is unchanged from
+v1.0.0; only the way `sqlite-jdbc` is bundled changed.
+
 ## [1.0.0] - 2026-06-28
 
 ### Added
