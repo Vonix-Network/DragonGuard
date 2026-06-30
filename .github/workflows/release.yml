@@ -11,7 +11,8 @@ jobs:
     permissions:
       contents: write
     env:
-      JAR_PATH: mc-1.18.2/forge/build/libs/dragonguard-forge-1.18.2-1.0.0.jar
+      MC_VERSION: '1.18.2'
+      LOADER: forge
 
     steps:
       - name: Checkout
@@ -38,23 +39,54 @@ jobs:
         with:
           gradle-version: '8.14'
 
+      - name: Resolve mod version
+        id: ver
+        run: |
+          # Tag-driven: the v1.0.1 tag pins the version; cross-check against
+          # the project version that Gradle reports.
+          TAG_REF="${GITHUB_REF#refs/tags/v}"
+          GRADLE_VER=$(gradle -q :mc-${MC_VERSION}:${LOADER}:printVersion 2>/dev/null || true)
+          if [ -z "${GRADLE_VER}" ]; then
+            # Fallback: parse build.gradle directly.
+            GRADLE_VER=$(grep -m1 -E "^[[:space:]]*version[[:space:]]*=" build.gradle | sed -E "s/.*'([^']+)'.*/\1/")
+          fi
+          if [ "${TAG_REF}" != "${GRADLE_VER}" ]; then
+            echo "::warning::tag ref (${TAG_REF}) and gradle version (${GRADLE_VER}) differ; using gradle version"
+          fi
+          echo "version=${GRADLE_VER}" >> "$GITHUB_OUTPUT"
+          echo "jar=dragonguard-${LOADER}-${MC_VERSION}-${GRADLE_VER}.jar" >> "$GITHUB_OUTPUT"
+
       - name: Build
-        run: gradle :core:test :mc-1.18.2:forge:build --no-daemon --stacktrace
+        run: gradle :core:test :mc-${MC_VERSION}:${LOADER}:build --no-daemon --stacktrace
+
+      - name: Verify JarInJar packaging
+        run: |
+          JAR="mc-${MC_VERSION}/${LOADER}/build/libs/${{ steps.ver.outputs.jar }}"
+          echo "Checking $JAR"
+          unzip -l "$JAR" | grep -q "META-INF/jarjar/sqlite-jdbc-" \
+            || (echo "::error::sqlite-jdbc not JIJ'd in $JAR" && exit 1)
+          FLAT=$(unzip -l "$JAR" | grep -c -E "^.*[0-9] +org/sqlite/" || true)
+          if [ "$FLAT" != "0" ]; then
+            echo "::error::found $FLAT flat org/sqlite/* classes in $JAR (should be 0)"
+            exit 1
+          fi
+          echo "JIJ verification OK"
 
       - name: Stage release assets
         id: stage
         run: |
           mkdir -p release
+          JAR_PATH="mc-${MC_VERSION}/${LOADER}/build/libs/${{ steps.ver.outputs.jar }}"
           cp "${JAR_PATH}" release/
           cd release
           sha256sum *.jar > SHA256SUMS
-          echo "asset_dir=$(pwd)" >> "$GITHUB_OUTPUT"
+          ls -la
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release/dragonguard-forge-1.18.2-1.0.0.jar
+            release/*.jar
             release/SHA256SUMS
           generate_release_notes: true
           fail_on_unmatched_files: true
