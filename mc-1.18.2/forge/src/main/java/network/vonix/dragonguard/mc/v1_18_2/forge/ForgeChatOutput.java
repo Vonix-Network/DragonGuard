@@ -45,7 +45,11 @@ public final class ForgeChatOutput {
     private static MutableComponent brand(String line, boolean ok) {
         MutableComponent prefix = new TextComponent(BRAND_TEXT).setStyle(BRAND_STYLE);
         Style bodyStyle = Style.EMPTY.withColor(ok ? ChatFormatting.WHITE : ChatFormatting.RED);
-        MutableComponent body = new TextComponent(" " + (line == null ? "" : line))
+        // Strip the leaky {brand} placeholder that core Messages.branded(...)
+        // prepends — the loader owns the visible brand prefix, so we don't
+        // want the raw token appearing in chat.
+        String cleaned = line == null ? "" : line.replace("{brand} ", "").replace("{brand}", "");
+        MutableComponent body = new TextComponent(" " + cleaned)
             .setStyle(bodyStyle);
         return prefix.append(body);
     }

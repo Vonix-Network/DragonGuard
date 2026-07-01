@@ -13,6 +13,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.DimensionArgument;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -85,14 +86,42 @@ public final class ForgeCommandBinding {
      * Bind the core engine. If Brigadier already fired before the core was
      * available, the stashed dispatcher is replayed here so commands appear
      * without waiting for {@code /reload}.
+     *
+     * <p>When commands are registered AFTER {@code RegisterCommandsEvent} has
+     * already fired (deferred replay path), the client-side command tree has
+     * already been serialized and sent to every connecting player as a
+     * {@code ClientboundCommandsPacket}. Late-registered nodes exist in the
+     * server dispatcher (so console works) but the vanilla client silently
+     * rejects them because its local Brigadier tree has no matching literal
+     * — producing "no response at all" for players. We fix this by
+     * re-sending the command tree to every already-connected player via
+     * {@link net.minecraft.server.MinecraftServer#getCommands()}.sendCommands}.</p>
      */
-    public static void bindCore(DragonGuardCore core) {
+    public static void bindCore(DragonGuardCore core, MinecraftServer server) {
         CORE.set(core);
         CommandDispatcher<CommandSourceStack> pending = DEFERRED.getAndSet(null);
         if (pending != null) {
             LOG.info("DragonGuard core bound after Brigadier fired — replaying stashed dispatcher");
             registerAll(pending, core);
+            if (server != null) {
+                int n = 0;
+                for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                    server.getCommands().sendCommands(p);
+                    n++;
+                }
+                LOG.info("DragonGuard resent command tree to {} connected player(s) after late registration", n);
+            }
         }
+    }
+
+    /**
+     * @deprecated Retained for source-compatibility; prefer
+     *             {@link #bindCore(DragonGuardCore, MinecraftServer)} so the
+     *             late-registration client-tree refresh can run.
+     */
+    @Deprecated
+    public static void bindCore(DragonGuardCore core) {
+        bindCore(core, null);
     }
 
     /**
@@ -125,12 +154,36 @@ public final class ForgeCommandBinding {
         LiteralCommandNode<CommandSourceStack> adminNode = dispatcher.register(
             buildLiteral((CommandSpec.Branch) DragonAdminTree.ROOT, adminRouter));
 
-        // /dga alias for /dragonadmin
-        dispatcher.register(LiteralArgumentBuilder.<CommandSourceStack>literal("dga")
-            .redirect(adminNode));
+        // /dga alias for /dragonadmin.
+        // NOTE: Brigadier's `.redirect(target)` on a literal does NOT forward
+        // subcommands cleanly in 1.18.2 when the target has its own `.executes`
+        // and children — the client tree serializer emits the alias with no
+        // usable subtree, so `/dga stats` returns "Unknown or incomplete
+        // command". Fix: rebuild the admin tree under the alias literal so
+        // /dga has its own full copy of the subcommand nodes.
+        dispatcher.register(buildLiteralNamed(
+            "dga", (CommandSpec.Branch) DragonAdminTree.ROOT, adminRouter));
 
         LOG.info("DragonGuard registered Brigadier commands: /{} /{} /dga",
             playerNode.getLiteral(), adminNode.getLiteral());
+    }
+
+    /**
+     * Same as {@link #buildLiteral} but registers the tree under an override
+     * literal name (used for the {@code /dga} alias). We can't rely on
+     * Brigadier {@code .redirect(...)} — see registerAll() for the rationale.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> buildLiteralNamed(
+            String literalName, CommandSpec.Branch branch, CommandRouter router) {
+        LiteralArgumentBuilder<CommandSourceStack> root =
+            LiteralArgumentBuilder.literal(literalName);
+        List<String> path = new ArrayList<>();
+        path.add(branch.name()); // dispatch by the CANONICAL branch name so the
+                                 // router still resolves against DragonAdminTree.
+        attachChildren(root, branch, path, router);
+        final List<String> pathCopy = List.copyOf(path);
+        root.executes(ctx -> dispatch(ctx.getSource(), pathCopy, new LinkedHashMap<>(), router));
+        return root;
     }
 
     // ---------------------------------------------------------------------

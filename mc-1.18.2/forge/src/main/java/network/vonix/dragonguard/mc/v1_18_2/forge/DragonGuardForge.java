@@ -57,7 +57,7 @@ public final class DragonGuardForge {
                 }
             );
             CORE.set(core);
-            ForgeCommandBinding.bindCore(core);
+            ForgeCommandBinding.bindCore(core, server);
             LOG.info("DragonGuard core booted on ServerAboutToStart");
         } catch (Exception e) {
             LOG.error("DragonGuard FAILED to boot — server will run without dragon tracking", e);

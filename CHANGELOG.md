@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-07-01
+
+**Hotfix: player commands silently no-op'd — client tree missed late registration.**
+
+DragonGuard's core boots on `ServerAboutToStartEvent`, but SQLite init +
+backup scheduler warmup take ~2 seconds. In practice this pushes the
+core-bind past `RegisterCommandsEvent`, so `ForgeCommandBinding` falls
+into its "deferred replay" path: commands are stashed, then registered
+in the server dispatcher once the core lands.
+
+That works for **console** — its dispatch goes directly through the
+server-side Brigadier tree. But for **players**, the client-side command
+tree was already serialized and shipped as a `ClientboundCommandsPacket`
+during the initial login handshake, before DragonGuard's late
+registration. The client's local Brigadier has no `/dragon`, `/dragonadmin`,
+or `/dga` literal — so when a player types `/dragonadmin audit` (or any
+DragonGuard command), the vanilla client silently rejects it locally
+and NEVER TRANSMITS the packet. From the player's POV: total silence,
+"nothing happened." From the server's POV: nothing was ever received.
+
+### Fixed
+
+- **Late-registration client tree refresh.** `ForgeCommandBinding.bindCore`
+  now accepts the `MinecraftServer` and, after replaying the deferred
+  dispatcher, calls `server.getCommands().sendCommands(player)` on every
+  connected player. This ships an updated `ClientboundCommandsPacket`
+  with DragonGuard's nodes so player-side Brigadier can resolve them
+  without a relog. Zero side effects — same mechanism vanilla uses when
+  an op status changes. Fixes total command-silence for players (Berk
+  and any other server where the ledger init pushes the core-bind past
+  Brigadier registration).
+- **`/dga` alias no longer dispatches.** `.redirect(adminNode)` on a
+  Brigadier literal doesn't cleanly forward subcommands in 1.18.2 when
+  the target has its own `.executes` and children — the serialized
+  client tree emits the alias with no usable subtree, so `/dga stats`
+  fell through to "Unknown or incomplete command". Replaced the redirect
+  with a full tree rebuild under the alias literal (dispatched through
+  the canonical `dragonadmin` path so the core router still resolves).
+- **`{brand}` placeholder leaking into chat.** Core `Messages.branded(...)`
+  emits lines prefixed with the literal token `{brand}`, expecting the
+  loader to substitute. `ForgeChatOutput` supplies its own gold-bold
+  `[DragonGuard]` prefix but never stripped the leaky token, so every
+  message rendered as `[DragonGuard] {brand} <text>`. `brand()` now
+  strips the placeholder before rendering the body.
+
+### Added
+
+- `ForgeCommandBinding.bindCore(DragonGuardCore, MinecraftServer)`
+  overload. The one-arg overload is retained (deprecated) for
+  source-compatibility with any downstream loader that may call it.
+
 ## [1.0.1] - 2026-06-30
 
 **Hotfix: sqlite-jdbc bundling — switch from shade-flat to JarInJar.**
